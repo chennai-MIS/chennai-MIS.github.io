@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Van In / Out</title>
+<link rel="manifest" href="manifest.json">
+<style>
+  :root{color-scheme:light}
+  body{margin:0;font-family:system-ui,sans-serif;background:#fff;color:#1d2420}
+  main{max-width:420px;margin:auto;padding:16px}
+  h1{font-size:22px;margin:0 0 16px;padding:14px;background:#f2a900;border-radius:6px}
+  #list button{display:block;width:100%;margin-bottom:8px;padding:16px;font-size:18px;background:#fff;color:#1d2420;border:2px solid #1d2420}
+  select{width:100%;font-size:18px;padding:12px}
+  #board div{padding:10px;border:1px solid #999;border-radius:6px;margin-bottom:6px}
+  #board .mine{background:#ffe9a8;font-weight:700}
+  a.plain,#take{display:block;box-sizing:border-box;width:100%;text-align:center;padding:16px;margin-top:12px;border-radius:8px;text-decoration:none;color:#fff}
+  #take{background:#1d2420}
+  [hidden]{display:none!important}
+  #preview{width:100%;max-height:50vh;object-fit:contain}
+  .plain{width:100%;margin-top:12px;background:#1d2420}
+  .row{display:flex;gap:10px;margin-top:20px}
+  button{flex:1;font-size:22px;font-weight:700;padding:20px;border:0;border-radius:8px;color:#fff}
+  #in{background:#17703f} #out{background:#b3361f}
+  button:disabled{opacity:.5}
+  #msg{font-size:18px;margin-top:16px;min-height:24px}
+</style>
+</head>
+<body>
+<main>
+  <h1 id="title">Finding branch…</h1>
+  <div id="home" hidden>
+    <button id="take">Take photo</button>
+    <button id="change" class="plain">Change branch</button>
+  </div>
+  <div id="list" hidden></div>
+  <div id="shot" hidden>
+    <img id="preview" alt="Vehicle photo">
+    <label for="to">Going to (for Van Out)</label><select id="to"></select>
+    <div class="row"><button id="in">Van In</button><button id="out">Van Out</button></div>
+    <button id="retake" class="plain">Retake photo</button>
+  </div>
+  <div id="msg" role="status"></div>
+  <a id="share" class="plain" style="background:#17703f" hidden target="_blank">Share to WhatsApp group</a>
+  <button id="next" class="plain" hidden>Next entry</button>
+  <h2>Vans on the way</h2>
+  <div id="board"></div>
+  <input id="photo" type="file" accept="image/*" capture="environment" hidden>
+</main>
+<script>
+  // Paste your Apps Script web app URL (ends in /exec) between the quotes.
+  const API = 'https://script.google.com/macros/s/AKfycbzX1qbUTwEtMzRDJ1DE9xMJyVTsh5B7LJtGYmFljhEwDdD0sqV8COCR6pN2IJKj1jzKYQ/exec';
+  const $ = id => document.getElementById(id);
+  const say = t => { $('msg').textContent = t; };
+  let branches = [], vans = [], branch = '', by = 'Manual', photo = '';
+  // No Google cookies are sent, so multiple signed-in accounts don't matter.
+  const call = async body => {
+    const res = await fetch(API, body ? {method: 'POST', credentials: 'omit', body: JSON.stringify(body)}
+                                      : {credentials: 'omit'});
+    return res.json();
+  };
+  const busy = on => { ['in','out','retake'].forEach(i => $(i).disabled = on); };
+  const camera = () => { $('photo').value = ''; $('photo').click(); };
+
+  const show = (...ids) => ['home','list','shot','next','share'].forEach(i => $(i).hidden = !ids.includes(i));
+
+  function board() {
+    $('board').replaceChildren(...(vans.length ? vans : [null]).map(v => {
+      const el = document.createElement('div');
+      el.textContent = v ? `${v.vehicle}: left ${v.from} at ${v.time}, going to ${v.to}` : 'No vans on the way.';
+      if (v && v.to === branch) el.className = 'mine';
+      return el;
+    }));
+  }
+
+  function choose(name, how) {
+    branch = name; by = how;
+    $('title').textContent = name;
+    $('to').replaceChildren(new Option('Select', ''),
+      ...branches.filter(b => b.name !== name).map(b => new Option(b.name, b.name)));
+    show('home'); board();
+  }
+
+  function pickList() {
+    $('title').textContent = 'Select branch';
+    $('list').replaceChildren(...branches.map(b => {
+      const el = document.createElement('button');
+      el.textContent = b.name;
+      el.onclick = () => choose(b.name, 'Manual');
+      return el;
+    }));
+    show('list');
+  }
+
+  const metres = (a, b) => {
+    const r = Math.PI / 180;
+    const x = (b.lng - a.lng) * r * Math.cos((a.lat + b.lat) * r / 2), y = (b.lat - a.lat) * r;
+    return Math.hypot(x, y) * 6371000;
+  };
+
+  function locate() {
+    if (!navigator.geolocation) return pickList();
+    navigator.geolocation.getCurrentPosition(pos => {
+      const me = {lat: pos.coords.latitude, lng: pos.coords.longitude};
+      const near = branches.filter(b => b.lat).map(b => ({name: b.name, m: metres(me, b)}))
+        .sort((a, b) => a.m - b.m)[0];
+      near && near.m <= 200 ? choose(near.name, 'GPS') : pickList();
+    }, pickList, {enableHighAccuracy: true, timeout: 10000});
+  }
+
+  async function refresh() {
+    const data = await call();
+    branches = data.branches; vans = data.vans; board();
+  }
+  refresh().then(locate).catch(() => say('Could not load. Check the internet and refresh.'));
+  setInterval(() => refresh().catch(() => {}), 60000);
+
+  $('photo').onchange = () => {
+    const file = $('photo').files[0];
+    if (!file) return;
+    const img = new Image();
+    img.onload = () => {
+      const k = Math.min(1, 1600 / Math.max(img.width, img.height));
+      const c = document.createElement('canvas');
+      c.width = img.width * k; c.height = img.height * k;
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      const url = c.toDataURL('image/jpeg', 0.8);
+      photo = url.split(',')[1];
+      $('preview').src = url;
+      show('shot'); busy(false); say('');
+      URL.revokeObjectURL(img.src);
+    };
+    img.onerror = () => say('Could not read the photo. Take it again.');
+    img.src = URL.createObjectURL(file);
+  };
+
+  async function send(type) {
+    const to = type === 'Out' ? $('to').value : '';
+    if (type === 'Out' && !to) return say('Select where the van is going.');
+    busy(true); say('Checking vehicle number…');
+    try {
+      const r = await call({branch, type, to, by, photo});
+      if (!r.ok) { busy(false); return say(r.error); }
+      const text = `Van ${r.vehicle} ${type === 'Out' ? 'left ' + branch + ' for ' + to : 'reached ' + branch} at ${r.time}`;
+      $('share').href = 'https://wa.me/?text=' + encodeURIComponent(text);
+      show('share', 'next');
+      say(text);
+      refresh().catch(() => {});
+    } catch (e) {
+      busy(false);
+      say('No reply from server. Ask MIS to check the Trips sheet before trying again.');
+    }
+  }
+  $('in').onclick = () => send('In');
+  $('out').onclick = () => send('Out');
+  $('take').onclick = camera;
+  $('retake').onclick = camera;
+  $('change').onclick = pickList;
+  $('next').onclick = () => { say(''); show('home'); };
+</script>
+</body>
+</html>
