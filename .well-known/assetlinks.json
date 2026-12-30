@@ -1,1 +1,9 @@
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "io.github.chennai_mis.twa",
+        "sha256_cert_fingerprints": ["21:A1:FD:AF:E7:49:A2:41:7A:B3:2B:06:B2:E7:5D:B9:E0:7E:09:6D:1F:F6:99:72:7A:B1:79:98:B6:1D:9B:62"]
+      }
+    }]
 
