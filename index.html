@@ -11,7 +11,7 @@
   main{max-width:420px;margin:auto;padding:16px}
   h1{font-size:22px;margin:0 0 16px;padding:14px;background:#f2a900;border-radius:6px}
   #list button{display:block;width:100%;margin-bottom:8px;padding:16px;font-size:18px;background:#fff;color:#1d2420;border:2px solid #1d2420}
-  select{width:100%;font-size:18px;padding:12px}
+  select,input{width:100%;box-sizing:border-box;font-size:18px;padding:12px;margin-bottom:6px}
   #board div{padding:10px;border:1px solid #999;border-radius:6px;margin-bottom:6px}
   #board .mine{background:#ffe9a8;font-weight:700}
   a.plain,#take{display:block;box-sizing:border-box;width:100%;text-align:center;padding:16px;margin-top:12px;border-radius:8px;text-decoration:none;color:#fff}
@@ -33,17 +33,30 @@
     <button id="take">Take photo</button>
     <button id="change" class="plain">Change branch</button>
   </div>
+  <div id="profile" hidden>
+    <label>Your name</label><input id="uname">
+    <label>Your mobile number</label><input id="uphone" type="tel">
+    <label>Role</label><select id="urole"><option>Branch staff</option><option>Transport incharge</option><option>Dispatch incharge</option><option>Kitchen staff</option></select>
+    <label>Team PIN</label><input id="upin" type="password">
+    <button id="save" class="plain">Save profile</button>
+  </div>
   <p id="why"></p>
   <div id="list" hidden></div>
   <div id="shot" hidden>
     <img id="preview" alt="Vehicle photo">
     <label for="to">Going to (for Van Out)</label><select id="to"></select>
+    <div id="drv">
+    <label for="driver">Driver (for Van Out)</label><select id="driver"></select>
+    <button id="contacts" class="plain" hidden>Pick from phone contacts</button>
+    <input id="dname" placeholder="Driver name"><input id="dphone" type="tel" placeholder="Driver mobile number">
+    </div>
     <div class="row"><button id="in">Van In</button><button id="out">Van Out</button></div>
     <button id="retake" class="plain">Retake photo</button>
   </div>
   <div id="msg" role="status"></div>
   <a id="share" class="plain" style="background:#17703f" hidden target="_blank">Share to WhatsApp group</a>
   <button id="next" class="plain" hidden>Next entry</button>
+  <button id="editme" class="plain">My profile</button>
   <h2>Vans on the way</h2>
   <div id="board"></div>
   <input id="photo" type="file" accept="image/*" capture="environment" hidden>
@@ -53,26 +66,35 @@
   const API = 'https://script.google.com/macros/s/AKfycbzX1qbUTwEtMzRDJ1DE9xMJyVTsh5B7LJtGYmFljhEwDdD0sqV8COCR6pN2IJKj1jzKYQ/exec';
   const $ = id => document.getElementById(id);
   const say = t => { $('msg').textContent = t; };
-  let branches = [], vans = [], branch = '', by = 'Manual', photo = '';
+  let branches = [], vans = [], drivers = [], branch = '', by = 'Manual', photo = '', me = {};
+  try { me = JSON.parse(localStorage.getItem('vanUser')) || {}; } catch (e) {}
   // No Google cookies are sent, so multiple signed-in accounts don't matter.
   const call = async body => {
-    const res = await fetch(API, body ? {method: 'POST', credentials: 'omit', body: JSON.stringify(body)}
-                                      : {credentials: 'omit'});
+    const res = await fetch(API, {method: 'POST', credentials: 'omit',
+      body: JSON.stringify({...body, pin: me.pin, user: me})});
     return res.json();
   };
   const busy = on => { ['in','out','retake'].forEach(i => $(i).disabled = on); };
   const camera = () => { $('photo').value = ''; $('photo').click(); };
 
-  const show = (...ids) => ['home','list','shot','next','share'].forEach(i => $(i).hidden = !ids.includes(i));
+  const show = (...ids) => ['home','list','shot','next','share','profile'].forEach(i => $(i).hidden = !ids.includes(i));
 
   function board() {
     $('board').replaceChildren(...(vans.length ? vans : [null]).map(v => {
       const el = document.createElement('div');
       el.textContent = v ? `${v.vehicle}: left ${v.from} at ${v.time}, going to ${v.to}` : 'No vans on the way.';
       if (v && v.to === branch) el.className = 'mine';
+      if (v && v.phone) {
+        const a = document.createElement('a');
+        a.href = 'tel:' + v.phone;
+        a.textContent = ` Call ${v.driver}`;
+        el.append(document.createElement('br'), a);
+      }
       return el;
     }));
   }
+
+  const incharge = () => /incharge/i.test(me.role || '');
 
   function choose(name, how) {
     branch = name; by = how; $('why').textContent = '';
@@ -113,12 +135,48 @@
     {enableHighAccuracy: true, timeout: 20000});
   }
 
-  async function refresh() {
-    const data = await call();
-    branches = data.branches; vans = data.vans; board();
+  function profile(msg) {
+    $('title').textContent = 'My profile';
+    ['uname','uphone','urole','upin'].forEach((id, i) => { const v = [me.name, me.phone, me.role, me.pin][i]; if (v) $(id).value = v; });
+    show('profile'); say(msg || '');
   }
-  refresh().then(locate).catch(() => say('Could not load. Check the internet and refresh.'));
-  setInterval(() => refresh().catch(() => {}), 60000);
+
+  async function refresh() {
+    const data = await call({action: 'load'});
+    if (!data.ok) { if (data.badPin) profile(data.error); throw new Error(data.error); }
+    branches = data.branches; vans = data.vans; drivers = data.drivers; board();
+    if (!$('shot').hidden) return;
+    $('driver').replaceChildren(new Option('New driver / type below', ''),
+      ...drivers.map((d, i) => new Option(`${d.name} (${d.phone})`, i)));
+  }
+  const start = () => refresh().then(() => { say(''); locate(); })
+    .catch(e => say(e.message || 'Could not load. Check the internet and refresh.'));
+
+  $('save').onclick = () => {
+    me = {name: $('uname').value.trim(), phone: $('uphone').value.replace(/\D/g, '').slice(-10),
+          role: $('urole').value, pin: $('upin').value.trim()};
+    if (!me.name || me.phone.length !== 10 || !me.pin) return say('Fill in your name, 10-digit number and PIN.');
+    try { localStorage.setItem('vanUser', JSON.stringify(me)); } catch (e) {}
+    say('Loading…'); start();
+  };
+  $('editme').onclick = () => profile();
+  $('driver').onchange = () => {
+    const d = drivers[$('driver').value] || {name: '', phone: ''};
+    $('dname').value = d.name; $('dphone').value = d.phone;
+  };
+  if (navigator.contacts && navigator.contacts.select) {
+    $('contacts').hidden = false;
+    $('contacts').onclick = async () => {
+      try {
+        const [c] = await navigator.contacts.select(['name', 'tel']);
+        if (!c) return;
+        $('dname').value = c.name[0] || '';
+        $('dphone').value = (c.tel[0] || '').replace(/\D/g, '').slice(-10);
+      } catch (e) { say('Could not open contacts. Type the number.'); }
+    };
+  }
+  me.pin ? start() : profile();
+  setInterval(() => { if (me.pin && branches.length) refresh().catch(() => {}); }, 60000);
 
   $('photo').onchange = () => {
     const file = $('photo').files[0];
@@ -132,7 +190,7 @@
       const url = c.toDataURL('image/jpeg', 0.8);
       photo = url.split(',')[1];
       $('preview').src = url;
-      show('shot'); busy(false); say('');
+      $('drv').hidden = !incharge(); show('shot'); busy(false); say('');
       URL.revokeObjectURL(img.src);
     };
     img.onerror = () => say('Could not read the photo. Take it again.');
@@ -141,15 +199,17 @@
 
   async function send(type) {
     const to = type === 'Out' ? $('to').value : '';
+    if (incharge() && type === 'Out' && (!$('dname').value.trim() || $('dphone').value.replace(/\D/g, '').length < 10)) return say('Enter the driver name and number.');
     if (type === 'Out' && !to) return say('Select where the van is going.');
     busy(true); say('Checking vehicle number…');
     try {
-      const r = await call({branch, type, to, by, photo});
+      const r = await call({branch, type, to, by, photo, driver: $('dname').value, driverPhone: $('dphone').value});
       if (!r.ok) { busy(false); return say(r.error); }
-      const text = (type === 'Out'
+      let text_ = (type === 'Out'
         ? [`Vehicle ${r.vehicle} departed`, `From: ${branch}`, `To: ${to}`, `Time: ${r.time}`, 'Kindly be ready to unload.']
         : [`Vehicle ${r.vehicle} arrived`, `At: ${branch}`, `Time: ${r.time}`, 'Kindly unload promptly.']).join('\n');
-      $('share').href = 'https://wa.me/?text=' + encodeURIComponent(text);
+      if (incharge() && type === 'Out') text_ += `\nDriver: ${$('dname').value} ${$('dphone').value}`;
+      $('share').href = 'https://wa.me/?text=' + encodeURIComponent(text_);
       show('share', 'next');
       say(`Saved: ${r.vehicle} at ${r.time}`);
       refresh().catch(() => {});
