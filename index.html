@@ -33,6 +33,7 @@
     <button id="take">Take photo</button>
     <button id="change" class="plain">Change branch</button>
   </div>
+  <p id="why"></p>
   <div id="list" hidden></div>
   <div id="shot" hidden>
     <img id="preview" alt="Vehicle photo">
@@ -74,7 +75,7 @@
   }
 
   function choose(name, how) {
-    branch = name; by = how;
+    branch = name; by = how; $('why').textContent = '';
     $('title').textContent = name;
     $('to').replaceChildren(new Option('Select', ''),
       ...branches.filter(b => b.name !== name).map(b => new Option(b.name, b.name)));
@@ -99,13 +100,17 @@
   };
 
   function locate() {
-    if (!navigator.geolocation) return pickList();
+    const fail = text => { pickList(); $('why').textContent = text + ' Select your branch.'; };
+    if (!navigator.geolocation) return fail('This phone cannot share its location.');
     navigator.geolocation.getCurrentPosition(pos => {
       const me = {lat: pos.coords.latitude, lng: pos.coords.longitude};
       const near = branches.filter(b => b.lat).map(b => ({name: b.name, m: metres(me, b)}))
         .sort((a, b) => a.m - b.m)[0];
-      near && near.m <= 200 ? choose(near.name, 'GPS') : pickList();
-    }, pickList, {enableHighAccuracy: true, timeout: 10000});
+      if (near && near.m <= 200) return choose(near.name, 'GPS');
+      fail(near ? `Nearest is ${near.name}, ${Math.round(near.m)} m away (GPS accuracy ${Math.round(pos.coords.accuracy)} m).`
+                : 'No branch locations are saved in the sheet.');
+    }, err => fail(err.code === 1 ? 'Location permission is blocked.' : 'Could not get the location. Turn on GPS and refresh.'),
+    {enableHighAccuracy: true, timeout: 20000});
   }
 
   async function refresh() {
@@ -141,10 +146,12 @@
     try {
       const r = await call({branch, type, to, by, photo});
       if (!r.ok) { busy(false); return say(r.error); }
-      const text = `Van ${r.vehicle} ${type === 'Out' ? 'left ' + branch + ' for ' + to : 'reached ' + branch} at ${r.time}`;
+      const text = type === 'Out'
+        ? `Vehicle ${r.vehicle} departed from ${branch} to ${to} at ${r.time}. Kindly be ready to unload.`
+        : `Vehicle ${r.vehicle} arrived at ${branch} at ${r.time}. Kindly unload promptly.`;
       $('share').href = 'https://wa.me/?text=' + encodeURIComponent(text);
       show('share', 'next');
-      say(text);
+      say(`Saved: ${r.vehicle} at ${r.time}`);
       refresh().catch(() => {});
     } catch (e) {
       busy(false);
