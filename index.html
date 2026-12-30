@@ -146,9 +146,9 @@
     try {
       const r = await call({branch, type, to, by, photo});
       if (!r.ok) { busy(false); return say(r.error); }
-      const text = type === 'Out'
-        ? `Vehicle ${r.vehicle} departed from ${branch} to ${to} at ${r.time}. Kindly be ready to unload.`
-        : `Vehicle ${r.vehicle} arrived at ${branch} at ${r.time}. Kindly unload promptly.`;
+      const text = (type === 'Out'
+        ? [`Vehicle ${r.vehicle} departed`, `From: ${branch}`, `To: ${to}`, `Time: ${r.time}`, 'Kindly be ready to unload.']
+        : [`Vehicle ${r.vehicle} arrived`, `At: ${branch}`, `Time: ${r.time}`, 'Kindly unload promptly.']).join('\n');
       $('share').href = 'https://wa.me/?text=' + encodeURIComponent(text);
       show('share', 'next');
       say(`Saved: ${r.vehicle} at ${r.time}`);
