@@ -84,12 +84,12 @@
       const el = document.createElement('div');
       el.textContent = v ? `${v.vehicle}: left ${v.from} at ${v.time}, going to ${v.to}` : 'No vans on the way.';
       if (v && v.to === branch) el.className = 'mine';
-      if (v && v.phone) {
+      ((v && v.contacts) || []).forEach(c => {
         const a = document.createElement('a');
-        a.href = 'tel:' + v.phone;
-        a.textContent = ` Call ${v.driver}`;
+        a.href = 'tel:' + c.phone;
+        a.textContent = `Call ${c.name}`;
         el.append(document.createElement('br'), a);
-      }
+      });
       return el;
     }));
   }
@@ -208,7 +208,6 @@
       let text_ = (type === 'Out'
         ? [`Vehicle ${r.vehicle} departed`, `From: ${branch}`, `To: ${to}`, `Time: ${r.time}`, 'Kindly be ready to unload.']
         : [`Vehicle ${r.vehicle} arrived`, `At: ${branch}`, `Time: ${r.time}`, 'Kindly unload promptly.']).join('\n');
-      if (incharge() && type === 'Out') text_ += `\nDriver: ${$('dname').value} ${$('dphone').value}`;
       $('share').href = 'https://wa.me/?text=' + encodeURIComponent(text_);
       show('share', 'next');
       say(`Saved: ${r.vehicle} at ${r.time}`);
